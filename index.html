@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>CUP MT Command Center: Plan & Sync</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root { --primary: #1e272e; --accent: #00d2d3; --ig: #e84393; --li: #0a66c2; --bg: #f1f2f6; }
+        body { font-family: 'Inter', sans-serif; background: var(--bg); margin: 0; display: flex; color: #2f3542; }
+        
+        /* Sidebar */
+        .sidebar { width: 240px; background: var(--primary); color: white; height: 100vh; position: fixed; padding: 20px; box-sizing: border-box; }
+        .sidebar h2 { color: var(--accent); margin-bottom: 30px; font-size: 1.1rem; text-transform: uppercase; letter-spacing: 1px; }
+        .nav-btn { width: 100%; padding: 12px; margin-bottom: 8px; border: none; background: transparent; color: #a4b0be; text-align: left; cursor: pointer; border-radius: 6px; font-weight: 500; transition: 0.2s; }
+        .nav-btn.active { background: var(--accent); color: white; }
+        
+        .main { margin-left: 240px; padding: 30px; width: calc(100% - 240px); }
+        .tab-content { display: none; }
+        .tab-content.active { display: block; }
+
+        /* Planner Grid */
+        .planner-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 15px; margin-top: 20px; }
+        .day-card { background: white; border-radius: 10px; padding: 12px; box-shadow: 0 2px 5px rgba(0,0,0,0.05); border-top: 4px solid #ddd; }
+        .day-card.has-content { border-top-color: var(--accent); }
+        .day-label { font-size: 0.7rem; font-weight: bold; color: #95a5a6; text-transform: uppercase; margin-bottom: 8px; display: block; }
+        .slot-input { width: 100%; border: 1px solid #eee; border-radius: 4px; padding: 5px; font-size: 0.8rem; margin-bottom: 5px; box-sizing: border-box; }
+        .platform-select { width: 100%; font-size: 0.7rem; border: none; background: #f1f2f6; border-radius: 4px; padding: 3px; cursor: pointer; }
+
+        /* Analytics UI */
+        .card { background: white; padding: 20px; border-radius: 12px; box-shadow: 0 4px 10px rgba(0,0,0,0.05); margin-bottom: 20px; }
+        table { width: 100%; border-collapse: collapse; }
+        th { text-align: left; font-size: 0.8rem; color: #747d8c; border-bottom: 1px solid #eee; padding-bottom: 10px; }
+        td { padding: 12px 0; border-bottom: 1px solid #f9f9f9; }
+        .input-num { width: 60px; text-align: center; border: 1px solid #ddd; border-radius: 4px; padding: 5px; }
+        .score-pill { background: #1e272e; color: #fff; padding: 4px 12px; border-radius: 20px; font-weight: bold; font-size: 0.9rem; }
+
+        /* Chart Fixes */
+        .charts-row { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+        .chart-box { height: 280px; position: relative; }
+    </style>
+</head>
+<body>
+
+<div class="sidebar">
+    <h2>CUP Command</h2>
+    <button class="nav-btn active" onclick="switchTab('planner')">📅 Content Planner</button>
+    <button class="nav-btn" onclick="switchTab('analytics')">📈 Analytics Sync</button>
+    <div style="margin-top: 40px; padding: 10px; background: rgba(255,255,255,0.05); border-radius: 8px; font-size: 0.8rem;">
+        <p><strong>Note:</strong> What you type in Planner shows up in Analytics automatically.</p>
+    </div>
+    <button onclick="resetAll()" style="margin-top: 20px; width: 100%; color: #ff7675; background: none; border: 1px solid #ff7675; padding: 8px; border-radius: 6px; cursor: pointer;">Reset All</button>
+</div>
+
+<div class="main">
+    <div id="planner" class="tab-content active">
+        <div style="display: flex; justify-content: space-between; align-items: flex-end;">
+            <h1>3-Week Content Grid</h1>
+            <p style="color: #747d8c;">Plan your "CUP" launch here.</p>
+        </div>
+        
+        <div class="planner-grid" id="plannerGrid">
+            </div>
+    </div>
+
+    <div id="analytics" class="tab-content">
+        <h1>Performance & ROI</h1>
+        <div class="card">
+            <table id="analyticsTable">
+                <thead>
+                    <tr>
+                        <th>Day</th>
+                        <th>Platform</th>
+                        <th>Topic Name</th>
+                        <th>Likes</th>
+                        <th>Comments</th>
+                        <th>Shares</th>
+                        <th>Live Score</th>
+                    </tr>
+                </thead>
+                <tbody id="statsBody">
+                    </tbody>
+            </table>
+        </div>
+
+        <div class="charts-row">
+            <div class="card">
+                <h3>Instagram Reach</h3>
+                <div class="chart-box"><canvas id="igChart"></canvas></div>
+            </div>
+            <div class="card">
+                <h3>LinkedIn Growth</h3>
+                <div class="chart-box"><canvas id="liChart"></canvas></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    // 1. Data Structure (21 Days)
+    let plan = JSON.parse(localStorage.getItem('cup_master_plan')) || Array.from({ length: 21 }, (_, i) => ({
+        day: i + 1,
+        topic: "",
+        platform: "IG-Reel",
+        likes: 0,
+        comments: 0,
+        shares: 0
+    }));
+
+    function switchTab(id) {
+        document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
+        document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+        document.getElementById(id).classList.add('active');
+        event.currentTarget.classList.add('active');
+        if (id === 'analytics') renderAnalytics();
+    }
+
+    // 2. Render Planner Grid
+    function renderPlanner() {
+        const grid = document.getElementById('plannerGrid');
+        grid.innerHTML = '';
+        plan.forEach((item, index) => {
+            grid.innerHTML += `
+                <div class="day-card ${item.topic ? 'has-content' : ''}">
+                    <span class="day-label">Day ${item.day}</span>
+                    <input type="text" class="slot-input" placeholder="Post Title..." value="${item.topic}" oninput="sync(${index}, 'topic', this.value)">
+                    <select class="platform-select" onchange="sync(${index}, 'platform', this.value)">
+                        <option value="IG-Reel" ${item.platform === 'IG-Reel' ? 'selected' : ''}>IG Reel</option>
+                        <option value="IG-Static" ${item.platform === 'IG-Static' ? 'selected' : ''}>IG Static</option>
+                        <option value="LinkedIn" ${item.platform === 'LinkedIn' ? 'selected' : ''}>LinkedIn</option>
+                        <option value="None" ${item.platform === 'None' ? 'selected' : ''}>Skip Day</option>
+                    </select>
+                </div>
+            `;
+        });
+    }
+
+    // 3. Sync Logic (Saves everything to LocalStorage)
+    function sync(index, field, value) {
+        plan[index][field] = (field === 'topic' || field === 'platform') ? value : parseInt(value) || 0;
+        localStorage.setItem('cup_master_plan', JSON.stringify(plan));
+        
+        // If we are in analytics view, refresh the numbers and chart immediately
+        if (document.getElementById('analytics').classList.contains('active')) {
+            renderAnalytics();
+        }
+    }
+
+    // 4. Render Analytics (Only shows days that have a topic)
+    function renderAnalytics() {
+        const tbody = document.getElementById('statsBody');
+        tbody.innerHTML = '';
+        
+        plan.forEach((item, index) => {
+            if (item.topic && item.platform !== 'None') {
+                const score = item.likes + (item.comments * 2) + (item.shares * 5);
+                tbody.innerHTML += `
+                    <tr>
+                        <td style="font-size: 0.8rem; color: #747d8c;">Day ${item.day}</td>
+                        <td><small>${item.platform}</small></td>
+                        <td><strong>${item.topic}</strong></td>
+                        <td><input type="number" class="input-num" value="${item.likes}" oninput="sync(${index}, 'likes', this.value)"></td>
+                        <td><input type="number" class="input-num" value="${item.comments}" oninput="sync(${index}, 'comments', this.value)"></td>
+                        <td><input type="number" class="input-num" value="${item.shares}" oninput="sync(${index}, 'shares', this.value)"></td>
+                        <td><span class="score-pill">${score}</span></td>
+                    </tr>
+                `;
+            }
+        });
+        updateCharts();
+    }
+
+    // 5. Easy-Read Horizontal Charts
+    let igChart, liChart;
+    function updateCharts() {
+        const igData = plan.filter(p => p.topic && p.platform.startsWith('IG'));
+        const liData = plan.filter(p => p.topic && p.platform === 'LinkedIn');
+
+        if(igChart) igChart.destroy();
+        if(liChart) liChart.destroy();
+
+        const config = (ctx, data, color) => new Chart(ctx, {
+            type: 'bar',
+            data: {
+                labels: data.map(p => p.topic.substring(0, 12) + '..'),
+                datasets: [{ label: 'Score', data: data.map(d => d.likes + (d.comments*2) + (d.shares*5)), backgroundColor: color }]
+            },
+            options: {
+                indexAxis: 'y',
+                maintainAspectRatio: false,
+                plugins: { legend: { display: false } }
+            }
+        });
+
+        igChart = config(document.getElementById('igChart'), igData, '#e84393');
+        liChart = config(document.getElementById('liChart'), liData, '#0a66c2');
+    }
+
+    function resetAll() {
+        if(confirm("Clear your plan and data?")) {
+            localStorage.removeItem('cup_master_plan');
+            location.reload();
+        }
+    }
+
+    window.onload = renderPlanner;
+</script>
+</body>
+</html>
